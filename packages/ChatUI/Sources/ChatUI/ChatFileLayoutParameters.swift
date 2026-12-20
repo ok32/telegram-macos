@@ -27,6 +27,9 @@ public class ChatFileLayoutParameters : ChatMediaGalleryParameters {
     public var hasModelPreview: Bool = false
     public let isCopyProtected: Bool
     public static let modelPreviewSpacing: CGFloat = 8
+    public static func modelPreviewHeight(_ width: CGFloat) -> CGFloat {
+        return floor(min(240, width * 0.75))
+    }
     public init(fileName:String, hasThumb: Bool, presentation: ChatMediaPresentation, media: Media, automaticDownload: Bool, isIncoming: Bool, autoplayMedia: AutoplayMediaPreferences, isChatRelated: Bool = false, isCopyProtected: Bool, isRevealed: Bool? = nil) {
         self.fileName = fileName
         self.hasThumb = hasThumb

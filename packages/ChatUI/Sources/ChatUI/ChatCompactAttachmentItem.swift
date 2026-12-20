@@ -92,6 +92,7 @@ final class ChatCompactAttachmentItem: HostedRowItem, ChatCompactMediaChromeRow,
     private let captionInteractions = TextViewInteractions()
     private(set) var caption: ChatHostSelectableText?
     private var hasThumb: Bool { kind == .file && !file.previewRepresentations.isEmpty }
+    private var hasModelPreview: Bool { kind == .file && ChatModelPreviewHooks.canPreview(file) }
     private var layout: Layout!
     private var layoutWidth: CGFloat = 0
     var draftLiftAnchor: HostedRowResizeAnchor?
@@ -517,6 +518,9 @@ final class ChatCompactAttachmentItem: HostedRowItem, ChatCompactMediaChromeRow,
                   let name = Self.prepareFileName(fileName, color: parameters.presentation.text, width: labelWidth) else { return nil }
             let statusWidth = max(uploading.size.width, downloading.size.width, finder.layoutSize.width) + left
             contentWidth = min(block, max(statusWidth, name.size.width + left, download.layoutSize.width + left))
+            if hasModelPreview {
+                contentWidth = max(contentWidth, min(block, 320))
+            }
             dateBelow = !hasThumb && contentWidth < statusWidth + right.width + Geometry.dateGap
             reactionsWidth = block
             duration = nil
@@ -545,9 +549,10 @@ final class ChatCompactAttachmentItem: HostedRowItem, ChatCompactMediaChromeRow,
             }
         }
 
+        let modelExtra: CGFloat = hasModelPreview ? ChatFileLayoutParameters.modelPreviewHeight(contentWidth) + ChatFileLayoutParameters.modelPreviewSpacing : 0
         if let listChrome {
             let header = listChrome.header(width: kind == .voice ? block : listChrome.blockWidth(width))
-            let content = listChrome.contentFrame(size: CGSize(width: contentWidth, height: hasThumb ? 70 : 40), header: header, media: true)
+            let content = listChrome.contentFrame(size: CGSize(width: contentWidth, height: (hasThumb ? 70 : 40) + modelExtra), header: header, media: true)
             let inset = ChatHistoryMetrics.defaultContentInnerInset
             let captionFrame = caption.map {
                 ChatRowGeometry.captionFrame(contentFrame: content, size: $0.size, offset: 0, invertedOffset: 0, contentInset: inset,
@@ -585,7 +590,7 @@ final class ChatCompactAttachmentItem: HostedRowItem, ChatCompactMediaChromeRow,
         compactReply?.measureBubble(blockWidth: block, fillWidth: max(contentWidth, insets.nameWidth, insets.forwardWidth))
         let hasHeader = compactReply != nil || insets.headerHeight > 0
         let headerHeight = insets.headerHeight + (compactReply?.contentInset ?? 0) + (hasHeader ? ChatHistoryMetrics.defaultContentInnerInset : 0)
-        let rowHeight: CGFloat = (hasThumb ? 70 : 40) + voiceExtra
+        let rowHeight: CGFloat = (hasThumb ? 70 : 40) + voiceExtra + modelExtra
         let captionHeight = caption.map { $0.size.height + ChatHistoryMetrics.defaultContentInnerInset } ?? 0
         let height = rowHeight + 2 * Geometry.topOffset + headerHeight + captionHeight + (dateBelow ? rightHeight : 0)
             + (reactionsSize.map { Geometry.reactionsInset + $0.height } ?? 0) + commentsHeight
@@ -664,7 +669,7 @@ final class ChatCompactAttachmentItem: HostedRowItem, ChatCompactMediaChromeRow,
         }
         if let labels = layout.file {
             guard drawn.addFile(self, presentation: parameters.presentation, name: .prepared(labels.name, parameters.presentation.text), fileName: fileName, download: labels.download,
-                                finder: labels.finder, hasThumb: hasThumb, hasModelPreview: false, size: layout.content.size,
+                                finder: labels.finder, hasThumb: hasThumb, hasModelPreview: hasModelPreview, size: layout.content.size,
                                 file: file, message: attachment, live: live) else { return nil }
         } else if let voice = parameters.voice, let duration = layout.duration {
             guard drawn.addVoice(scale: presentation.scaleFactor, presentation: parameters.presentation, waveform: voice.waveform,

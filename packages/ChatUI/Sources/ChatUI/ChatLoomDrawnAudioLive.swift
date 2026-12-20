@@ -884,10 +884,11 @@ final class ChatLoomDrawnAudioLive: NSObject, APDelegate {
                 if let item = self.entry(stableId: id)?.item { ChatLoomDrawnRichTextRefresh.invalidate(item) }
             }
         case "model":
-            guard let id = UInt32(parts[1]), let entry = entry(stableId: id),
-                  let parameters = entry.parameters as? ChatFileLayoutParameters else { return nil }
+            guard let id = UInt32(parts[1]), let entry = entry(stableId: id) else { return nil }
+            let parameters = entry.parameters
+            let protected = (parameters as? ChatFileLayoutParameters)?.isCopyProtected ?? parameters.isProtected
             return ChatLoomModelPreview(context: context, message: entry.message, file: entry.file, presentation: parameters.presentation,
-                                        restricted: parameters.isCopyProtected || entry.message.containsSecretMedia || entry.message.isCopyProtected(),
+                                        restricted: protected || entry.message.containsSecretMedia || entry.message.isCopyProtected(),
                                         fetch: { [weak self, weak entry] in if let self, let entry { self.fetch(entry, userInitiated: true) } },
                                         fallback: { [weak self, weak entry] in if let self, let entry { self.openFile(entry) } })
         default:
@@ -1224,9 +1225,15 @@ final class ChatLoomModelPreview: LoomNativeControl {
         preview.update(path: nil, fileName: file.fileName, mimeType: file.mimeType, backgroundColor: background, foregroundColor: foreground, isDark: isDark)
         preview.openHandler = { [weak self] in self?.open() }
         let leaseName = file.fileName ?? "model"
-        let signal = context.account.postbox.mediaBox.resourceData(file.resource) |> filter { $0.complete } |> take(1) |> deliverOn(Queue.concurrentDefaultQueue()) |> map { data -> MediaBoxPlaintextLease? in
-            data.lease(fileName: leaseName)
-        } |> deliverOnMainQueue
+        let signal: Signal<MediaBoxPlaintextLease?, NoError>
+        if let local = file.resource as? LocalFileReferenceMediaResource {
+            let path = local.localFilePath
+            signal = Self.leased { MediaBoxContent.lease(path: path, fileName: leaseName) } |> deliverOnMainQueue
+        } else {
+            signal = context.account.postbox.mediaBox.resourceData(file.resource) |> filter { $0.complete } |> take(1) |> mapToSignal { data in
+                Self.leased { data.lease(fileName: leaseName) }
+            } |> deliverOnMainQueue
+        }
         disposable.set(signal.start(next: { [weak self] lease in
             guard let self, let lease else {
                 lease?.release()
@@ -1237,6 +1244,14 @@ final class ChatLoomModelPreview: LoomNativeControl {
             self.path = lease.path
             self.preview.update(path: lease.path, fileName: file.fileName, mimeType: file.mimeType, backgroundColor: background, foregroundColor: foreground, isDark: isDark)
         }))
+    }
+
+    private static func leased(_ make: @escaping () -> MediaBoxPlaintextLease?) -> Signal<MediaBoxPlaintextLease?, NoError> {
+        return Signal { subscriber in
+            subscriber.putNext(make())
+            subscriber.putCompletion()
+            return EmptyDisposable
+        } |> runOn(Queue.concurrentDefaultQueue())
     }
 
     deinit {
